@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { usePageTransition } from '../hooks/usePageTransition';
@@ -6,148 +7,80 @@ import { prefersReducedMotion } from '../hooks/useScrollAnimation';
 
 gsap.registerPlugin(ScrollTrigger);
 
-/**
- * Fullscreen Wine Maroon (#781F32) Bottom-to-Top Curtain Page Transition
- * 1. Solid #781F32 fullscreen panel rises smoothly from bottom (100% -> 0%) covering outgoing page.
- * 2. Route swaps and scroll resets cleanly behind the opaque maroon layer.
- * 3. Maroon layer continues moving upward (0% -> -100%), revealing the incoming page from bottom to top.
- */
+const curtainColors = {
+  home: '#CEB4FB',
+  work: '#FFED4A',
+  services: '#01ACEC',
+  about: '#FF7532',
+  contact: '#01ACEC',
+};
+
 export default function PageTransition({ renderRoutes }) {
   const {
-    displayedLocation,
-    transitionId,
-    commitRouteSwap,
-    releaseCurtainReveal,
-    completeTransition,
+    displayedLocation, pendingLocation, transitionId,
+    commitRouteSwap, releaseCurtainReveal, completeTransition,
   } = usePageTransition();
-
-  const stageRef = useRef(null);
   const curtainRef = useRef(null);
-  const timelineRef = useRef(null);
+  const destination = pendingLocation.pathname.split('/')[1]?.toLowerCase();
+  const color = curtainColors[destination] ?? curtainColors.home;
 
-  useEffect(() => {
-    if (curtainRef.current) {
-      gsap.set(curtainRef.current, {
-        yPercent: 100,
-        pointerEvents: 'none',
-        visibility: 'hidden',
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    if (transitionId === 0) return undefined;
-
+  // Only transitionId starts a wipe. The router updates before the provider
+  // increments it, so a new URL alone must never restart the previous wipe.
+  useLayoutEffect(() => {
+    if (!transitionId) return;
     const curtain = curtainRef.current;
-    const stage = stageRef.current;
-    if (!curtain || !stage) return undefined;
-
-    if (timelineRef.current) {
-      timelineRef.current.kill();
-    }
+    let frame;
+    const finish = () => {
+      gsap.set(curtain, { scaleY: 0, visibility: 'hidden', pointerEvents: 'none' });
+      completeTransition();
+      frame = requestAnimationFrame(() => ScrollTrigger.refresh());
+    };
 
     if (prefersReducedMotion()) {
       commitRouteSwap();
-      releaseCurtainReveal();
-      gsap.set(curtain, { yPercent: 100, pointerEvents: 'none', visibility: 'hidden' });
-      completeTransition();
-      requestAnimationFrame(() => ScrollTrigger.refresh());
-      return undefined;
+      finish();
+      return () => cancelAnimationFrame(frame);
     }
 
-    const isMobile = window.innerWidth < 768;
-    const riseDuration = isMobile ? 0.42 : 0.54;
-    const exitDuration = isMobile ? 0.48 : 0.62;
-
-    // Preserve current yPercent cleanly (including 0) if rapid navigation interrupts mid-transition
-    const rawY = Number(gsap.getProperty(curtain, 'yPercent'));
-    const startY = Number.isFinite(rawY) && rawY < 100 && rawY > -100 ? rawY : 100;
-
+    // Keep the visible edge in place if history navigation interrupts a reveal.
+    const active = curtain.style.visibility === 'visible';
     gsap.set(curtain, {
-      yPercent: startY,
-      pointerEvents: 'auto',
+      backgroundColor: color,
       visibility: 'visible',
+      pointerEvents: 'auto',
+      ...(active ? {} : { scaleY: 0, transformOrigin: '50% 100%' }),
     });
 
-    const tl = gsap.timeline({
-      onComplete: () => {
-        gsap.set(curtain, {
-          yPercent: 100,
-          pointerEvents: 'none',
-          visibility: 'hidden',
-        });
-        gsap.set(stage, { clearProps: 'transform' });
-        completeTransition();
-        requestAnimationFrame(() => {
-          ScrollTrigger.refresh();
-        });
-      },
-    });
-
-    timelineRef.current = tl;
-
-    // Phase 1: Solid wine maroon layer rises from bottom to cover outgoing page
-    tl.to(curtain, {
-      yPercent: 0,
-      duration: riseDuration,
-      ease: 'power4.inOut',
-    })
-      // Swap React Router route behind full solid maroon cover
-      .add(() => {
-        commitRouteSwap();
-      })
-      // Brief settle tick so incoming page commits at scrollTop 0 before curtain lifts
-      .to({}, { duration: 0.08 })
-      .add(() => {
+    const timeline = gsap.timeline({ onComplete: finish });
+    timeline
+      .to(curtain, { scaleY: 1, duration: 0.48, ease: 'power3.inOut' })
+      .call(() => {
+        // Mount the destination under full cover before revealing its content.
+        flushSync(commitRouteSwap);
         releaseCurtainReveal();
       })
-      // Phase 2: Continue moving maroon layer upward to reveal incoming page bottom-to-top
-      .to(curtain, {
-        yPercent: -100,
-        duration: exitDuration,
-        ease: 'power4.inOut',
-      })
-      .fromTo(
-        stage,
-        { y: isMobile ? 24 : 44 },
-        {
-          y: 0,
-          duration: exitDuration + 0.08,
-          ease: 'power3.out',
-          clearProps: 'transform',
-        },
-        '<'
-      );
+      .set(curtain, { transformOrigin: '50% 0%' })
+      .to(curtain, { scaleY: 0, duration: 0.56, ease: 'power3.inOut' });
 
     return () => {
-      if (timelineRef.current) {
-        timelineRef.current.kill();
-      }
+      timeline.kill();
+      cancelAnimationFrame(frame);
     };
-    // Run exclusively when a new navigation transition begins
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transitionId]);
 
   return (
     <div className="page-transition-stage">
-      {/* Rendered Page Layer */}
       <div
-        ref={stageRef}
         key={`${displayedLocation.pathname}${displayedLocation.search}`}
         className="page-layer relative z-10"
       >
         {renderRoutes(displayedLocation, false)}
       </div>
-
-      {/* Pure Solid Deep Wine Maroon (#781F32) Fullscreen Curtain Layer */}
       <div
         ref={curtainRef}
         aria-hidden="true"
-        style={{
-          backgroundColor: '#781F32',
-          transform: 'translate3d(0, 100%, 0)',
-          visibility: 'hidden',
-        }}
+        style={{ visibility: 'hidden' }}
         className="fixed inset-0 z-[60] pointer-events-none select-none will-change-transform"
       />
     </div>
