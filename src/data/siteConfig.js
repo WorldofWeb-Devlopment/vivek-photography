@@ -17,13 +17,13 @@ export const siteConfig = {
    * Leave empty ('') when unconfigured so the UI never displays fabricated numbers or links.
    */
   contact: {
-    email: '', // e.g. 'studio@vivekphotography.in'
-    phone: '', // e.g. '+91 98XXX XXXXX'
-    whatsappNumber: '', // digits only with country code, e.g. '9198XXXXXXXX'
+    email: 'VivekPhotography@gmail.com',
+    phone: '+91 72003 29000',
+    whatsappNumber: '917200329000',
     whatsappPrefill:
       'Vanakkam Vivek Photography, we would love to enquire about wedding photography coverage.',
-    instagramHandle: '', // e.g. '@vivekphotography'
-    instagramUrl: '', // e.g. 'https://instagram.com/vivekphotography'
+    instagramHandle: '@vivek0478',
+    instagramUrl: 'https://www.instagram.com/vivek0478/',
     studioAddress: 'Tamil Nadu, India (Available across Madurai, Chennai, Coimbatore & destination weddings)',
   },
 
